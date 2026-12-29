@@ -32,7 +32,7 @@ const Login = () => {
                 
                 {/* Header */}
                 <div className="text-center mb-8">
-                    <h2 className="text-3xl font-bold text-slate-800 mb-2 tracking-tight">MomentumEd</h2>
+                    <h1 className="text-3xl font-bold text-slate-800 mb-2 tracking-tight"><Link to="/">MomentumEd</Link></h1>
                     <p className="text-slate-500 text-sm">Welcome back! Please enter your details.</p>
                 </div>
 
@@ -89,7 +89,7 @@ const Login = () => {
                 {/* Footer */}
                 <div className="text-center mt-8 text-sm text-slate-500">
                     Don't have an account?{' '}
-                    <Link to="/register" className="text-brand-500 font-semibold hover:text-slate-800 transition-colors">
+                    <Link to="/register" className="text-brand-600 font-semibold hover:text-slate-800 transition-colors">
                         Register here
                     </Link>
                 </div>

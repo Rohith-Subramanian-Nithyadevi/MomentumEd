@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const ClassGroup = require('../models/ClassGroup');
 
 // @desc    Update user profile
 // @route   PUT /api/users/profile
@@ -76,12 +77,16 @@ exports.deleteAccount = async (req, res) => {
         const user = await User.findById(req.user._id);
         if (!user) return res.status(404).json({ message: 'User not found' });
 
-        // Security restriction: Don't allow the hardcoded admin to delete itself
-        if (user.email === 'admin@gmail.com') {
+        if (user.role === 'admin') {
             return res.status(403).json({ message: 'System Admin account cannot be deleted.' });
         }
 
-        await User.findByIdAndDelete(req.user._id);
+        if (await ClassGroup.exists({ advisor: user._id })) {
+            return res.status(400).json({ message: 'Delete your classroom before deleting your account.' });
+        }
+
+        await ClassGroup.updateMany({}, { $pull: { students: user._id, teachers: { user: user._id } } });
+        await User.findByIdAndDelete(user._id);
         res.json({ message: 'Account permanently deleted' });
     } catch (error) {
         res.status(500).json({ message: error.message });

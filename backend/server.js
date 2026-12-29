@@ -1,51 +1,20 @@
-const express = require('express');
+require('dotenv').config();
 const mongoose = require('mongoose');
-const dotenv = require('dotenv');
-const cors = require('cors');
+const app = require('./app');
+const ensureAdmin = require('./utils/ensureAdmin');
 
-const authRoutes = require('./routes/authRoutes');
-const doubtRoutes = require('./routes/doubtRoutes');
-const adminRoutes = require('./routes/adminRoutes');
-const classRoutes = require('./routes/classRoutes');
-dotenv.config();
+for (const name of ['MONGO_URI', 'JWT_SECRET']) {
+    if (!process.env[name]) {
+        console.error(`Missing required environment variable: ${name}. See .env.example.`);
+        process.exit(1);
+    }
+}
 
-const app = express();
-
-// ==========================================
-// 1. MIDDLEWARE (Must come BEFORE routes)
-// ==========================================
-app.use(cors({
-  origin: true,
-  credentials: true
-}));
-app.use(express.json()); // Parses incoming JSON requests
-
-// ==========================================
-// 2. DATABASE CONNECTION
-// ==========================================
-// Modern Mongoose only needs the URI!
-mongoose.connect(process.env.MONGO_URI).then(() => {
+mongoose.connect(process.env.MONGO_URI).then(async () => {
     console.log('✅ MongoDB Connected Successfully');
+    await ensureAdmin();
 }).catch((err) => {
     console.error('❌ MongoDB Connection Error:', err);
-});
-
-// ==========================================
-// 3. ROUTES
-// ==========================================
-app.use('/api/auth', authRoutes);
-app.use('/api/doubts', doubtRoutes);
-app.use('/api/admin', adminRoutes);
-app.use('/api/classes', classRoutes);
-app.use('/api/users', require('./routes/userRoutes'));
-app.use('/api/assignments', require('./routes/assignmentRoutes'));
-
-// ==========================================
-// 4. GLOBAL ERROR HANDLER (Must come LAST)
-// ==========================================
-app.use((err, req, res, next) => {
-    console.error(err.stack);
-    res.status(500).json({ message: 'Internal Server Error', error: err.message });
 });
 
 const PORT = process.env.PORT || 5000;

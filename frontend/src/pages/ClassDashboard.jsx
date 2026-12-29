@@ -3,6 +3,8 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { AuthContext } from '../context/AuthContext';
 import api from '../services/api';
 
+const showError = (err, fallback = 'Something went wrong. Please try again.') => alert(err.response?.data?.message || fallback);
+
 const ClassDashboard = () => {
     const { id } = useParams();
     const navigate = useNavigate();
@@ -53,18 +55,18 @@ const ClassDashboard = () => {
         try {
             const { data } = await api.get(`/classes/${id}`);
             setClassData(data); setLoading(false);
-        } catch (err) { setLoading(false); }
+        } catch { setLoading(false); }
     };
     const fetchStudents = async () => {
-        try { const { data } = await api.get(`/classes/${id}/students`); setStudents(data); } catch (err) {}
+        try { const { data } = await api.get(`/classes/${id}/students`); setStudents(data); } catch (err) { showError(err); }
     };
     const fetchSubjectData = async (subjectName) => {
         try {
             const [doubtsRes, assignmentsRes] = await Promise.all([
-                api.get(`/doubts/${id}/${subjectName}`), api.get(`/assignments/${id}/${subjectName}`)
+                api.get(`/doubts/${id}/${encodeURIComponent(subjectName)}`), api.get(`/assignments/${id}/${encodeURIComponent(subjectName)}`)
             ]);
             setDoubts(doubtsRes.data); setAssignments(assignmentsRes.data);
-        } catch (err) {}
+        } catch (err) { showError(err); }
     };
 
     // Note: Teachers and Advisors both fetch students now
@@ -82,10 +84,10 @@ const ClassDashboard = () => {
     const toggleAssignment = (assignmentId) => setExpandedAssignments(prev => ({ ...prev, [assignmentId]: !prev[assignmentId] }));
     const toggleVoters = (optionId) => setExpandedVoters(prev => ({ ...prev, [optionId]: !prev[optionId] }));
 
-    const isAdvisor = user?.role === 'advisor';
-    const isCourseTeacher = user?.role === 'teacher' && user._id === selectedCourse?.user?._id;
+    const isAdvisor = Boolean(user) && classData?.advisor?._id === user._id;
+    const isCourseTeacher = Boolean(user) && user._id === selectedCourse?.user?._id;
     const canModerate = isAdvisor || isCourseTeacher;
-    const canViewRoster = isAdvisor || user?.role === 'teacher'; // Both can view the roster now
+    const canViewRoster = user?.role === 'advisor' || user?.role === 'teacher'; // Both can view the roster now
 
     // --- ANNOUNCEMENT & POLL HANDLERS ---
     const handlePollOptionChange = (index, value) => {
@@ -101,12 +103,12 @@ const ClassDashboard = () => {
             if (isPoll && validOptions.length < 2) return alert("Polls require at least 2 valid options.");
             await api.post(`/classes/${id}/announcements`, { title: annTitle, content: annContent, isPoll, pollOptions: validOptions });
             setAnnTitle(''); setAnnContent(''); setIsPoll(false); setPollOptions(['', '']); setShowAnnounceForm(false); fetchClassDetails();
-        } catch (err) { alert('Failed to post announcement'); }
+        } catch (err) { showError(err, 'Failed to post announcement'); }
     };
 
     const handleDeleteAnnouncement = async (annId) => {
         if (window.confirm("Delete this announcement?")) {
-            try { await api.delete(`/classes/${id}/announcements/${annId}`); fetchClassDetails(); } catch (err) { alert('Failed to delete'); }
+            try { await api.delete(`/classes/${id}/announcements/${annId}`); fetchClassDetails(); } catch (err) { showError(err, 'Failed to delete'); }
         }
     };
 
@@ -114,31 +116,31 @@ const ClassDashboard = () => {
         try {
             await api.post(`/classes/${id}/announcements/${announcementId}/vote`, { optionId });
             fetchClassDetails(); 
-        } catch (err) { alert('Failed to cast vote'); }
+        } catch (err) { showError(err, 'Failed to cast vote'); }
     };
 
     // --- TIMETABLE, ROSTER, CLASS HANDLERS ---
     const generateGrid = () => { const initial = {}; daysOfWeek.forEach(day => { initial[day] = Array(Number(numPeriods)).fill(''); }); setScheduleData(initial); };
     const handleCellChange = (day, index, value) => { setScheduleData(prev => { const newDay = [...(prev[day] || [])]; newDay[index] = value; return { ...prev, [day]: newDay }; }); };
-    const handleSaveTimetable = async () => { try { await api.put(`/classes/${id}/timetable`, { timetableData: scheduleData }); setIsEditingTimetable(false); fetchClassDetails(); } catch (err) { alert('Failed to save'); } };
+    const handleSaveTimetable = async () => { try { await api.put(`/classes/${id}/timetable`, { timetableData: scheduleData }); setIsEditingTimetable(false); fetchClassDetails(); } catch (err) { showError(err, 'Failed to save'); } };
     const handleRemoveUser = async (userId, role) => {
         if (window.confirm(`Are you sure you want to remove this ${role} from the classroom?`)) {
-            try { await api.delete(`/classes/${id}/remove-user/${userId}`); fetchClassDetails(); if (role === 'student') fetchStudents(); } catch (err) { alert('Failed to remove'); }
+            try { await api.delete(`/classes/${id}/remove-user/${userId}`); fetchClassDetails(); if (role === 'student') fetchStudents(); } catch (err) { showError(err, 'Failed to remove'); }
         }
     };
-    const handleDeleteClass = async () => { if (window.confirm('Delete this entire class?')) { try { await api.delete(`/classes/${id}`); navigate('/dashboard'); } catch (err) { alert('Failed to delete class'); } } };
+    const handleDeleteClass = async () => { if (window.confirm('Delete this entire class?')) { try { await api.delete(`/classes/${id}`); navigate('/dashboard'); } catch (err) { showError(err, 'Failed to delete class'); } } };
 
     // --- WORKSPACE HANDLERS (Materials, Doubts, Assignments) ---
-    const handleDeleteMaterial = async (matId) => { if (window.confirm('Delete?')) { try { await api.delete(`/classes/${id}/materials/${matId}`); fetchClassDetails(); } catch(err){} } };
-    const handleUploadMaterial = async (e) => { e.preventDefault(); try { await api.post(`/classes/${id}/materials`, { title: matTitle, fileUrl: matUrl, folderSubject: selectedCourse.subjectName }); setMatTitle(''); setMatUrl(''); setIsUploading(false); fetchClassDetails(); } catch(err){} };
-    const handleAskDoubt = async (e) => { e.preventDefault(); setIsPosting(true); try { await api.post('/doubts', { classId: id, subjectFolder: selectedCourse.subjectName, ...newDoubt }); setNewDoubt({ title: '', description: '', referenceUrl: '' }); fetchSubjectData(selectedCourse.subjectName); } catch(err){} finally { setIsPosting(false); } };
-    const handleDeleteDoubt = async (doubtId) => { if (window.confirm('Delete?')) { try { await api.delete(`/doubts/${doubtId}`); fetchSubjectData(selectedCourse.subjectName); } catch(err){} } };
-    const handleAnswerDoubt = async (e, doubtId) => { e.preventDefault(); try { await api.post(`/doubts/${doubtId}/answers`, { text: answerInputs[doubtId]?.text || '', referenceUrl: answerInputs[doubtId]?.referenceUrl || '' }); setAnswerInputs({ ...answerInputs, [doubtId]: { text: '', referenceUrl: '' } }); setExpandedDoubts(prev => ({ ...prev, [doubtId]: true })); fetchSubjectData(selectedCourse.subjectName); } catch(err){} };
-    const handleReplySubmit = async (e, doubtId, answerId) => { e.preventDefault(); try { await api.post(`/doubts/${doubtId}/answers/${answerId}/replies`, { text: replyInputs[answerId] }); setReplyInputs({ ...replyInputs, [answerId]: '' }); fetchSubjectData(selectedCourse.subjectName); } catch(err){} };
-    const handleDeleteAnswer = async (doubtId, answerId) => { if (window.confirm('Delete?')) { try { await api.delete(`/doubts/${doubtId}/answers/${answerId}`); fetchSubjectData(selectedCourse.subjectName); } catch(err){} } };
-    const handleCreateAssignment = async (e) => { e.preventDefault(); try { await api.post('/assignments', { classId: id, subjectFolder: selectedCourse.subjectName, ...newAssignment }); setNewAssignment({ title: '', description: '', referenceUrl: '', dueDate: '' }); setIsCreatingAssignment(false); fetchSubjectData(selectedCourse.subjectName); } catch(err){} };
-    const handleDeleteAssignment = async (assignmentId) => { if (window.confirm('Delete?')) { try { await api.delete(`/assignments/${assignmentId}`); fetchSubjectData(selectedCourse.subjectName); } catch(err){} } };
-    const handleSubmitAssignment = async (e, assignmentId) => { e.preventDefault(); try { await api.post(`/assignments/${assignmentId}/submit`, { fileUrl: submissionInputs[assignmentId] }); setSubmissionInputs({ ...submissionInputs, [assignmentId]: '' }); alert('Assignment submitted successfully!'); fetchSubjectData(selectedCourse.subjectName); } catch(err){} };
+    const handleDeleteMaterial = async (matId) => { if (window.confirm('Delete?')) { try { await api.delete(`/classes/${id}/materials/${matId}`); fetchClassDetails(); } catch (err) { showError(err); } } };
+    const handleUploadMaterial = async (e) => { e.preventDefault(); try { await api.post(`/classes/${id}/materials`, { title: matTitle, fileUrl: matUrl, folderSubject: selectedCourse.subjectName }); setMatTitle(''); setMatUrl(''); setIsUploading(false); fetchClassDetails(); } catch (err) { showError(err); } };
+    const handleAskDoubt = async (e) => { e.preventDefault(); setIsPosting(true); try { await api.post('/doubts', { classId: id, subjectFolder: selectedCourse.subjectName, ...newDoubt }); setNewDoubt({ title: '', description: '', referenceUrl: '' }); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } finally { setIsPosting(false); } };
+    const handleDeleteDoubt = async (doubtId) => { if (window.confirm('Delete?')) { try { await api.delete(`/doubts/${doubtId}`); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } } };
+    const handleAnswerDoubt = async (e, doubtId) => { e.preventDefault(); try { await api.post(`/doubts/${doubtId}/answers`, { text: answerInputs[doubtId]?.text || '', referenceUrl: answerInputs[doubtId]?.referenceUrl || '' }); setAnswerInputs({ ...answerInputs, [doubtId]: { text: '', referenceUrl: '' } }); setExpandedDoubts(prev => ({ ...prev, [doubtId]: true })); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } };
+    const handleReplySubmit = async (e, doubtId, answerId) => { e.preventDefault(); try { await api.post(`/doubts/${doubtId}/answers/${answerId}/replies`, { text: replyInputs[answerId] }); setReplyInputs({ ...replyInputs, [answerId]: '' }); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } };
+    const handleDeleteAnswer = async (doubtId, answerId) => { if (window.confirm('Delete?')) { try { await api.delete(`/doubts/${doubtId}/answers/${answerId}`); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } } };
+    const handleCreateAssignment = async (e) => { e.preventDefault(); try { await api.post('/assignments', { classId: id, subjectFolder: selectedCourse.subjectName, ...newAssignment }); setNewAssignment({ title: '', description: '', referenceUrl: '', dueDate: '' }); setIsCreatingAssignment(false); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } };
+    const handleDeleteAssignment = async (assignmentId) => { if (window.confirm('Delete?')) { try { await api.delete(`/assignments/${assignmentId}`); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } } };
+    const handleSubmitAssignment = async (e, assignmentId) => { e.preventDefault(); try { await api.post(`/assignments/${assignmentId}/submit`, { fileUrl: submissionInputs[assignmentId] }); setSubmissionInputs({ ...submissionInputs, [assignmentId]: '' }); alert('Assignment submitted successfully!'); fetchSubjectData(selectedCourse.subjectName); } catch (err) { showError(err); } };
 
     if (loading) return <div className="min-h-screen bg-brand-100 flex items-center justify-center"><p className="text-slate-400 font-bold animate-pulse">Loading Workspace...</p></div>;
     if (!classData) return <div className="min-h-screen bg-brand-100 flex items-center justify-center"><p className="text-red-500 font-bold">Classroom not found.</p></div>;
@@ -211,7 +213,7 @@ const ClassDashboard = () => {
 
                         {/* --- ANNOUNCEMENTS & POLLS BOARD --- */}
                         <section className="mb-10">
-                            <div className="flex justify-between items-center mb-6 px-2">
+                            <div className="flex flex-wrap gap-4 justify-between items-center mb-6 px-2">
                                 <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-3"><span className="text-3xl">📢</span> Class Announcements</h2>
                                 {isAdvisor && (
                                     <button onClick={() => setShowAnnounceForm(!showAnnounceForm)} className="px-5 py-2 bg-brand-500 text-slate-900 font-bold rounded-xl text-sm hover:bg-brand-400 transition-colors shadow-md">
@@ -330,7 +332,7 @@ const ClassDashboard = () => {
 
                         {/* --- TIMETABLE WIDGET --- */}
                         <div className="bg-white rounded-[32px] p-8 border border-brand-200 shadow-sm mb-10 overflow-x-auto">
-                            <div className="flex justify-between items-center mb-8">
+                            <div className="flex flex-wrap gap-4 justify-between items-center mb-8">
                                 <h2 className="text-2xl font-bold text-slate-800 flex items-center gap-3"><span className="text-3xl">📅</span> Weekly Timetable</h2>
                                 {isAdvisor && (
                                     <button onClick={() => { setIsEditingTimetable(!isEditingTimetable); if(!isEditingTimetable && !classData.timetableData) generateGrid(); }} className="px-6 py-2 bg-brand-100 text-brand-600 font-bold rounded-xl text-sm hover:bg-brand-500 hover:text-white transition-colors">
@@ -420,7 +422,7 @@ const ClassDashboard = () => {
                                                             </div>
                                                         </div>
                                                         {/* Only Advisors can remove users */}
-                                                        {isAdvisor && <button onClick={() => handleRemoveUser(t.user._id, 'teacher')} className="px-3 py-1 bg-white text-red-500 text-xs font-bold rounded-lg border border-red-100 opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white transition-all">Remove</button>}
+                                                        {isAdvisor && <button onClick={() => handleRemoveUser(t.user?._id, 'teacher')} className="px-3 py-1 bg-white text-red-500 text-xs font-bold rounded-lg border border-red-100 opacity-0 group-hover:opacity-100 hover:bg-red-500 hover:text-white transition-all">Remove</button>}
                                                     </li>
                                                 ))}
                                             </ul>
@@ -514,7 +516,7 @@ const ClassDashboard = () => {
                             <div className="space-y-6 md:space-y-8">
                                 {isCourseTeacher && (
                                     <div className="bg-white p-6 md:p-8 rounded-[32px] border border-brand-200 shadow-sm">
-                                        <div className="flex justify-between items-center mb-6">
+                                        <div className="flex flex-wrap gap-4 justify-between items-center mb-6">
                                             <h3 className="text-xl font-bold text-slate-800">Create Assignment</h3>
                                             <button onClick={() => setIsCreatingAssignment(!isCreatingAssignment)} className="text-sm font-bold text-brand-600 hover:text-brand-800">{isCreatingAssignment ? 'Cancel' : '+ New Assignment'}</button>
                                         </div>
