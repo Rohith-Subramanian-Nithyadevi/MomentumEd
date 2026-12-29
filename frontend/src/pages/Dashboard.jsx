@@ -1,14 +1,13 @@
 import { useState, useEffect, useContext } from 'react';
 import { AuthContext } from '../context/AuthContext';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import api from '../services/api';
 
 const Dashboard = () => {
     const { user, logout } = useContext(AuthContext);
-    const navigate = useNavigate();
     
     // UI State for tabs & Mobile Sidebar
-    const [activeTab, setActiveTab] = useState('feed');
+    const [activeTab, setActiveTab] = useState(user?.role === 'admin' ? 'profile' : 'feed');
     const [isSidebarOpen, setIsSidebarOpen] = useState(false); // NEW: Controls mobile hamburger menu
 
     // --- MODAL STATES ---
@@ -128,6 +127,11 @@ const Dashboard = () => {
         finally { setIsLoading(false); }
     };
 
+    const announcements = myClasses
+        .flatMap((cls) => (cls.announcements || []).map((ann) => ({ ...ann, classId: cls._id, className: cls.className })))
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(0, 5);
+
     return (
         // Changed to h-screen and overflow-hidden to prevent body scrolling when sidebar is open
         <div className="h-screen bg-brand-100 font-sans flex flex-col md:flex-row overflow-hidden relative">
@@ -214,6 +218,11 @@ const Dashboard = () => {
                                 <span className="text-xl">📚</span> Classrooms
                             </button>
                         )}
+                        {user?.role !== 'admin' && (
+                            <Link to="/doubts" className="text-left px-4 py-3 rounded-xl font-medium flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-white transition-all">
+                                <span className="text-xl">💬</span> Doubts
+                            </Link>
+                        )}
                         {user?.role === 'admin' && (
                             <Link to="/admin" className="text-left px-4 py-3 rounded-xl font-medium flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-white transition-all">
                                 <span className="text-xl">🛡️</span> Admin Panel
@@ -260,11 +269,23 @@ const Dashboard = () => {
                             </div>
                         ) : (
                             <div className="space-y-6">
-                                {/* Announcement Skeleton */}
-                                <div className="bg-white rounded-[24px] md:rounded-[32px] p-6 md:p-8 border border-brand-200 shadow-sm relative overflow-hidden group">
-                                    <div className="absolute left-0 top-0 bottom-0 w-1.5 md:w-2 bg-brand-500"></div>
-                                    <h3 className="text-[10px] md:text-xs font-black text-brand-500 uppercase tracking-widest mb-3 md:mb-4">Latest System Updates</h3>
-                                    <p className="text-slate-600 font-medium text-sm md:text-base">No recent global announcements. Check your individual classes for specific assignments and materials!</p>
+                                <div className="bg-white rounded-[24px] md:rounded-[32px] p-6 md:p-8 border border-brand-200">
+                                    <h3 className="text-base md:text-lg font-bold text-slate-800 mb-2">Latest announcements</h3>
+                                    {announcements.length === 0 ? (
+                                        <p className="text-slate-500 text-sm md:text-base">Nothing yet. Announcements from your class advisors will show here.</p>
+                                    ) : (
+                                        <ul className="divide-y divide-brand-100">
+                                            {announcements.map((ann) => (
+                                                <li key={ann._id}>
+                                                    <Link to={`/class/${ann.classId}`} className="block py-4 group">
+                                                        <span className="block font-bold text-slate-800 group-hover:text-brand-600">{ann.title}{ann.isPoll && ' (poll)'}</span>
+                                                        <span className="block text-sm text-slate-600 line-clamp-2">{ann.content}</span>
+                                                        <span className="block text-xs text-slate-500 mt-1">{ann.className}, {new Date(ann.createdAt).toLocaleDateString()}</span>
+                                                    </Link>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    )}
                                 </div>
 
                                 <h3 className="text-base md:text-lg font-bold text-slate-800 mt-8 md:mt-10 px-1 md:px-2">Quick Access to Your Courses</h3>

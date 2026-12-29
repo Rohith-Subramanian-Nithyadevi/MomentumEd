@@ -9,10 +9,7 @@ const AdminDashboard = () => {
     const [message, setMessage] = useState('');
     const [isLoading, setIsLoading] = useState(false);
 
-    // Kick out anyone who isn't an admin
-    if (user?.role !== 'admin') {
-        return <Navigate to="/dashboard" />;
-    }
+    const isAdmin = user?.role === 'admin';
 
     const fetchUnverifiedUsers = async () => {
         try {
@@ -24,8 +21,9 @@ const AdminDashboard = () => {
     };
 
     useEffect(() => {
-        fetchUnverifiedUsers();
-    }, []);
+         
+        if (isAdmin) fetchUnverifiedUsers();
+    }, [isAdmin]);
 
     const handleVerify = async (userId) => {
         setIsLoading(true);
@@ -35,12 +33,14 @@ const AdminDashboard = () => {
             fetchUnverifiedUsers(); 
             
             setTimeout(() => setMessage(''), 4000);
-        } catch (err) {
+        } catch {
             setMessage('Failed to verify user.');
         } finally {
             setIsLoading(false);
         }
     };
+
+    if (!isAdmin) return <Navigate to="/dashboard" replace />;
 
     return (
         <div className="min-h-screen bg-brand-100 font-sans pb-20">

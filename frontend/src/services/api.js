@@ -1,8 +1,8 @@
 import axios from 'axios';
 
 const api = axios.create({
-    // Add /api to the end of this URL
-    baseURL: 'https://momentumed.onrender.com/api', 
+    // Set VITE_API_URL to use another backend, e.g. http://localhost:5000/api
+    baseURL: import.meta.env.VITE_API_URL || 'https://momentumed.onrender.com/api',
 });
 
 api.interceptors.request.use((config) => {
