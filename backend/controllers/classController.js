@@ -1,6 +1,6 @@
 const ClassGroup = require('../models/ClassGroup');
 const User = require('../models/User');
-
+const { isAdvisorOf, isMember, teachesSubject, canModerate } = require('../utils/classAccess');
 
 // Helper function to generate a random 6-character code
 const generateGroupCode = () => {
@@ -46,8 +46,9 @@ exports.createClass = async (req, res) => {
 exports.joinClass = async (req, res) => {
     try {
         // We now accept an optional teacherSubject from the frontend
-        const { groupCode, teacherSubject } = req.body; 
-        const classGroup = await ClassGroup.findOne({ groupCode: groupCode.toUpperCase() });
+        const { groupCode, teacherSubject } = req.body;
+        if (typeof groupCode !== 'string') return res.status(400).json({ message: 'Group code is required.' });
+        const classGroup = await ClassGroup.findOne({ groupCode: groupCode.trim().toUpperCase() });
 
         if (!classGroup) {
             return res.status(404).json({ message: 'Invalid Group Code.' });
@@ -98,12 +99,12 @@ exports.getMyClasses = async (req, res) => {
 // @route   GET /api/classes/:id
 exports.getClassById = async (req, res) => {
     try {
+        if (!isMember(req.params.id, req.user)) return res.status(403).json({ message: 'You are not in this class.' });
         const classGroup = await ClassGroup.findById(req.params.id)
             .populate('advisor', 'name email')
             .populate('teachers.user', 'name email phone gender')
             .populate('announcements.postedBy', 'name role')
-            // 👇 THIS NEW LINE GRABS THE VOTER DETAILS 👇
-            .populate('announcements.pollOptions.votes', 'name rollNo role email'); 
+            .populate('announcements.pollOptions.votes', 'name rollNo role');
 
         if (!classGroup) return res.status(404).json({ message: 'Class not found' });
         res.json(classGroup);
@@ -124,6 +125,7 @@ exports.deleteClass = async (req, res) => {
         }
 
         await classGroup.deleteOne();
+        await User.updateMany({ enrolledClasses: classGroup._id }, { $pull: { enrolledClasses: classGroup._id } });
         res.status(200).json({ message: 'Class deleted successfully' });
     } catch (error) {
         res.status(500).json({ message: error.message });
@@ -139,7 +141,10 @@ exports.uploadMaterial = async (req, res) => {
         
         if (!classGroup) return res.status(404).json({ message: 'Class not found' });
 
-        // Push the new material into the array
+        if (!teachesSubject(classGroup, req.user, folderSubject)) {
+            return res.status(403).json({ message: 'Only the subject teacher can add materials.' });
+        }
+
         classGroup.materials.push({
             title,
             fileUrl,
@@ -158,7 +163,13 @@ exports.uploadMaterial = async (req, res) => {
 exports.deleteMaterial = async (req, res) => {
     try {
         const classGroup = await ClassGroup.findById(req.params.id);
-        classGroup.materials.pull(req.params.materialId);
+        if (!classGroup) return res.status(404).json({ message: 'Class not found' });
+        const material = classGroup.materials.id(req.params.materialId);
+        if (!material) return res.status(404).json({ message: 'Material not found' });
+        if (!canModerate(classGroup, req.user, material.folderSubject)) {
+            return res.status(403).json({ message: 'You cannot delete this material.' });
+        }
+        material.deleteOne();
         await classGroup.save();
         res.json({ message: 'Material deleted' });
     } catch (error) {
@@ -172,7 +183,7 @@ exports.updateTimetable = async (req, res) => {
         const classGroup = await ClassGroup.findById(req.params.id);
         if (!classGroup) return res.status(404).json({ message: 'Class not found' });
         
-        if (classGroup.advisor._id.toString() !== req.user._id.toString()) {
+        if (!isAdvisorOf(classGroup, req.user)) {
             return res.status(403).json({ message: 'Not authorized to update timetable' });
         }
 
@@ -189,6 +200,9 @@ exports.updateTimetable = async (req, res) => {
 // @route   GET /api/classes/:id/students
 exports.getClassStudents = async (req, res) => {
     try {
+        if (req.user.role === 'student' || !isMember(req.params.id, req.user)) {
+            return res.status(403).json({ message: 'Only class faculty can view the roster.' });
+        }
         const students = await User.find({ 
             role: 'student', 
             enrolledClasses: req.params.id 
@@ -206,16 +220,17 @@ exports.removeUserFromClass = async (req, res) => {
         const { id, userId } = req.params;
         const classGroup = await ClassGroup.findById(id);
         
-        if (classGroup.advisor._id.toString() !== req.user._id.toString()) {
+        if (!classGroup) return res.status(404).json({ message: 'Class not found' });
+        if (!isAdvisorOf(classGroup, req.user)) {
             return res.status(403).json({ message: 'Only the Advisor can remove users.' });
         }
 
         // 1. Remove the class from the user's enrolledClasses
-        const User = require('../models/User');
         await User.findByIdAndUpdate(userId, { $pull: { enrolledClasses: id } });
 
-        // 2. If it's a teacher, also remove them from the class's teacher array
-        classGroup.teachers = classGroup.teachers.filter(t => t.user.toString() !== userId);
+        // 2. Remove them from the class's own lists
+        classGroup.students.pull(userId);
+        classGroup.teachers = classGroup.teachers.filter(t => String(t.user) !== userId);
         await classGroup.save();
 
         res.json({ message: 'User successfully removed from the class.' });
@@ -230,7 +245,8 @@ exports.createAnnouncement = async (req, res) => {
         const { title, content, isPoll, pollOptions } = req.body;
         const classGroup = await ClassGroup.findById(req.params.id);
         
-        if (classGroup.advisor._id.toString() !== req.user._id.toString()) {
+        if (!classGroup) return res.status(404).json({ message: 'Class not found' });
+        if (!isAdvisorOf(classGroup, req.user)) {
             return res.status(403).json({ message: 'Only advisors can post announcements' });
         }
 
@@ -253,10 +269,15 @@ exports.voteOnPoll = async (req, res) => {
     try {
         const { id, announcementId } = req.params;
         const { optionId } = req.body;
+        if (!isMember(id, req.user)) return res.status(403).json({ message: 'You are not in this class.' });
         const classGroup = await ClassGroup.findById(id);
-        
+        if (!classGroup) return res.status(404).json({ message: 'Class not found' });
+
         const announcement = classGroup.announcements.id(announcementId);
         if (!announcement || !announcement.isPoll) return res.status(404).json({ message: 'Poll not found' });
+
+        const selectedOption = announcement.pollOptions.id(optionId);
+        if (!selectedOption) return res.status(404).json({ message: 'Option not found' });
 
         // Remove the user's previous vote from all options (so they can only vote once)
         announcement.pollOptions.forEach(opt => {
@@ -264,7 +285,6 @@ exports.voteOnPoll = async (req, res) => {
         });
 
         // Add the new vote to the selected option
-        const selectedOption = announcement.pollOptions.id(optionId);
         selectedOption.votes.push(req.user._id);
 
         await classGroup.save();
@@ -276,11 +296,13 @@ exports.voteOnPoll = async (req, res) => {
 // @route   DELETE /api/classes/:id/announcements/:announcementId
 exports.deleteAnnouncement = async (req, res) => {
     try {
-        const classGroup = await ClassGroup.findByIdAndUpdate(
-            req.params.id,
-            { $pull: { announcements: { _id: req.params.announcementId } } },
-            { new: true }
-        );
+        const classGroup = await ClassGroup.findById(req.params.id);
+        if (!classGroup) return res.status(404).json({ message: 'Class not found' });
+        if (!isAdvisorOf(classGroup, req.user)) {
+            return res.status(403).json({ message: 'Only the Advisor can delete announcements.' });
+        }
+        classGroup.announcements.pull(req.params.announcementId);
+        await classGroup.save();
         res.json({ message: 'Announcement deleted' });
     } catch (error) { res.status(500).json({ message: error.message }); }
 };

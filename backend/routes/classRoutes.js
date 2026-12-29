@@ -17,11 +17,11 @@ const {
     deleteAnnouncement
 } = require('../controllers/classController');
 
-const { protect } = require('../middleware/authMiddleware');
+const { protect, restrictTo } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
-router.post('/', protect, createClass);
+router.post('/', protect, restrictTo('advisor'), createClass);
 router.post('/join', protect, joinClass);
 router.get('/my-classes', protect, getMyClasses);
 

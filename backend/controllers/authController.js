@@ -7,17 +7,20 @@ const generateToken = (id) => {
 
 exports.registerUser = async (req, res) => {
     try {
-        const { name, email, password, role } = req.body;
-        
-        // SECURITY: Block public admin registration
-        if (role === 'admin') {
-            return res.status(403).json({ message: 'Admin accounts cannot be registered publicly.' });
+        const { name, email, password, role = 'student' } = req.body;
+        if (![name, email, password].every((v) => typeof v === 'string' && v.trim())) {
+            return res.status(400).json({ message: 'Name, email and password are required.' });
+        }
+
+        // Admins are created from environment variables, never through registration
+        if (!['student', 'teacher', 'advisor'].includes(role)) {
+            return res.status(403).json({ message: 'This role cannot be registered publicly.' });
         }
 
         const userExists = await User.findOne({ email });
         if (userExists) return res.status(400).json({ message: 'User already exists' });
 
-        const isVerified = (role === 'student') ? true : false;
+        const isVerified = role === 'student';
         const user = await User.create({ name, email, password, role, isVerified });
         
         res.status(201).json({
@@ -36,18 +39,8 @@ exports.loginUser = async (req, res) => {
     try {
         const { email, password } = req.body;
 
-        // HARDCODED ADMIN CHECK
-        if (email === 'admin@gmail.com' && password === 'momentumed@admin') {
-            // Find or dynamically create the admin account
-            let adminUser = await User.findOne({ email: 'admin@gmail.com' });
-            if (!adminUser) {
-                adminUser = await User.create({ 
-                    name: 'System Admin', email: 'admin@gmail.com', password: 'momentumed@admin', role: 'admin', isVerified: true 
-                });
-            }
-            return res.json({
-                _id: adminUser._id, name: adminUser.name, email: adminUser.email, role: adminUser.role, token: generateToken(adminUser._id)
-            });
+        if (typeof email !== 'string' || typeof password !== 'string') {
+            return res.status(400).json({ message: 'Email and password are required.' });
         }
 
         const user = await User.findOne({ email });

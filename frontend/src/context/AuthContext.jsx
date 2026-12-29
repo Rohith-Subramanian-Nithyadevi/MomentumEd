@@ -1,19 +1,20 @@
-import { createContext, useState, useEffect } from 'react';
+/* eslint-disable react-refresh/only-export-components -- context and provider live together */
+import { createContext, useState } from 'react';
 import api from '../services/api';
 
 export const AuthContext = createContext();
 
-export const AuthProvider = ({ children }) => {
-    const [user, setUser] = useState(null);
-    const [loading, setLoading] = useState(true);
+const readStoredUser = () => {
+    try {
+        return JSON.parse(localStorage.getItem('momentum_user'));
+    } catch {
+        localStorage.removeItem('momentum_user');
+        return null;
+    }
+};
 
-    useEffect(() => {
-        const storedUser = localStorage.getItem('momentum_user');
-        if (storedUser) {
-            setUser(JSON.parse(storedUser));
-        }
-        setLoading(false);
-    }, []);
+export const AuthProvider = ({ children }) => {
+    const [user, setUser] = useState(readStoredUser);
 
     const login = async (email, password) => {
         const { data } = await api.post('/auth/login', { email, password });
@@ -27,7 +28,7 @@ export const AuthProvider = ({ children }) => {
     };
 
     return (
-        <AuthContext.Provider value={{ user, login, logout, loading }}>
+        <AuthContext.Provider value={{ user, login, logout }}>
             {children}
         </AuthContext.Provider>
     );

@@ -8,16 +8,24 @@ export default {
     extend: {
       colors: {
         brand: {
-          100: '#EDF2FA', 
+          50: '#F6F9FE',
+          100: '#EDF2FA',
           200: '#D7E3FC',
           300: '#CCDBFD',
           400: '#C1D3FE',
-          500: '#ABC4FF', 
+          500: '#ABC4FF',
+          600: '#4A68BA',
+          700: '#3B5499',
+          800: '#2C3F75',
         }
       },
       fontFamily: {
-        sans: ['Outfit', 'sans-serif'], 
-      }
+        sans: ['Outfit Variable', 'Outfit', 'sans-serif'],
+      },
+      keyframes: {
+        'fade-in-up': { from: { opacity: '0', transform: 'translateY(8px)' }, to: { opacity: '1', transform: 'none' } },
+      },
+      animation: { 'fade-in-up': 'fade-in-up 0.25s ease-out' },
     },
   },
   plugins: [],

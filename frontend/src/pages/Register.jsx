@@ -117,7 +117,7 @@ const Register = () => {
                 {/* Footer */}
                 <div className="text-center mt-8 text-sm text-slate-500">
                     Already have an account?{' '}
-                    <Link to="/login" className="text-brand-500 font-bold hover:text-slate-800 transition-colors ml-1">
+                    <Link to="/login" className="text-brand-600 font-bold hover:text-slate-800 transition-colors ml-1">
                         Login here
                     </Link>
                 </div>
